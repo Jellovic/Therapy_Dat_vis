@@ -1,6 +1,7 @@
 import whisper
 import os
-
+import torch
+print(torch.cuda.is_available())
 #load medium model
 model = whisper.load_model("medium")
 
