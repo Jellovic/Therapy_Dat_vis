@@ -1,0 +1,13 @@
+[1mdiff --git a/test_whispy.py b/test_whispy.py[m
+[1mindex d0eb234..97c1891 100644[m
+[1m--- a/test_whispy.py[m
+[1m+++ b/test_whispy.py[m
+[36m@@ -1,6 +1,7 @@[m
+ import whisper[m
+ import os[m
+[31m-[m
+[32m+[m[32mimport torch[m
+[32m+[m[32mprint(torch.cuda.is_available())[m
+ #load medium model[m
+ model = whisper.load_model("medium")[m
+ [m
