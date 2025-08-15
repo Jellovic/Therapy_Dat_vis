@@ -1,142 +1,92 @@
 // PalmLine_V2.js - Kandinsky-inspired Therapy Session Visualization
-// Organic, flowing lines with artistic composition and color harmony
+// Simplified version for p5.js IDE compatibility
 
 let table;
 let lines = [];
 const CANVAS_W = 800, CANVAS_H = 600;
+let curvatureRange = { min: 0, max: 1 }; // Will be calculated per CSV
+let widthRange = { min: 0, max: 1 }; // Will be calculated per CSV
 
-// Artistic color palettes inspired by Kandinsky
-let COLOR_PALETTES;
-let FLOW_ZONES;
+// Fixed zones for consistent group placement
+const FLOW_ZONES = {
+  'A': {center: {x: 160, y: 20}, radius: 80, name: "top-left"},
+  'B': {center: {x: 640, y: 20}, radius: 80, name: "top-right"},
+  'C': {center: {x: 160, y: 580}, radius: 80, name: "bottom-left"}
+};
 
-// Deterministic seed for consistent output
-let seed = 42; // Fixed seed for reproducible results
-
-// -------- Organic Line Generation --------
+// -------- Organic Line Class --------
 class OrganicLine {
-  constructor(rec, groupData) {
+  constructor(rec) {
     this.id = rec.id;
     this.group = rec.group;
-    this.label = rec.label || ''; // Store label for potential future use
-    this.intensity = rec.width && rec.width.trim() !== '' ? parseFloat(rec.width) : 0.5; // Default to 0.5 if missing
-    this.frequency = parseFloat(rec.length); // discussion frequency
-    this.ambivalence = parseFloat(rec.curve); // polarity swings (0=straight, 1=circle)
+    this.intensity = rec.width && rec.width.trim() !== '' ? parseFloat(rec.width) : 0.5;
+    this.frequency = parseFloat(rec.length);
+    this.ambivalence = parseFloat(rec.curve);
     this.required = (rec.intersects || "").trim().length ? rec.intersects.split("|").map(s=>s.trim()) : [];
     
-    // Use RGB values from CSV directly - ensure proper parsing
+    // Use RGB values from CSV directly
     const r = parseInt(rec.colorR) || 128;
     const g = parseInt(rec.colorG) || 128;
     const b = parseInt(rec.colorB) || 128;
     this.baseColor = color(r, g, b);
     
-    // Step-based width mapping for clearly visible differences
+    // Normalize intensity to 0-1 range based on CSV's actual range
+    const normalizedIntensity = map(this.intensity, widthRange.min, widthRange.max, 0, 1);
+    
+    // Step-based width mapping
     let widthCategory;
-    if (this.intensity < 0.33) {
+    if (normalizedIntensity < 0.33) {
       widthCategory = 0; // Thin
-    } else if (this.intensity < 0.66) {
+    } else if (normalizedIntensity < 0.66) {
       widthCategory = 1; // Medium
     } else {
       widthCategory = 2; // Thick
     }
-    this.strokeWeight = [2, 8, 16][widthCategory]; // Clear width categories
-    this.opacity = map(this.frequency, 0, 600, 0.4, 0.95);
+    this.strokeWeight = [1.5, 6, 20][widthCategory];
+    this.opacity = map(this.frequency, 0, 600, 0.2, 0.475);
     
-    // Debug: log the actual values to understand the data
-    console.log(`Line ${this.id}: group=${this.group}, intensity=${this.intensity}, strokeWeight=${this.strokeWeight}, color=(${r},${g},${b}), required=${this.required.join(',')}`);
-    
-    // Generate simple curved path with constant curvature
-    this.generateSimplePath();
+    // Generate path
+    this.generatePath();
   }
   
-
-  
-  generateSimplePath() {
+  generatePath() {
     const zone = FLOW_ZONES[this.group];
-    const length = map(this.frequency, 0, 600, 60, 250);
+    const length = map(this.frequency, 0, 600, 200, 600);
     
-    // Generate deterministic random values based on line ID
+    // Deterministic start position
     const idHash = this.hashCode(this.id);
     const random1 = this.deterministicRandom(idHash);
     const random2 = this.deterministicRandom(idHash + 1);
-    const random3 = this.deterministicRandom(idHash + 2);
     
-    // Start from zone center with deterministic variation
     this.start = {
-      x: zone.center.x + (random1 - 0.5) * zone.radius * 0.6,
-      y: zone.center.y + (random2 - 0.5) * zone.radius * 0.6
+      x: zone.center.x + (random1 - 0.5) * zone.radius * 1.2,
+      y: zone.center.y + (random2 - 0.5) * zone.radius * 1.2
     };
     
-    // Get direction from zone
-    const flow = zone.flowDirection(idHash);
-    const mag = Math.hypot(flow.dx, flow.dy);
-    const unitX = flow.dx / mag;
-    const unitY = flow.dy / mag;
-    
-    // End point based on length and direction
-    this.end = {
-      x: constrain(this.start.x + unitX * length, 50, CANVAS_W - 50),
-      y: constrain(this.start.y + unitY * length, 50, CANVAS_H - 50)
-    };
-    
-    // Generate control point for constant curvature
-    this.generateControlPoint();
-    
-    // Check for self-crossing and adjust if necessary
-    this.preventSelfCrossing();
-  }
-  
-  preventSelfCrossing() {
-    // Check if the line crosses itself
-    if (this.pathPoints && this.pathPoints.length > 3) {
-      for (let i = 0; i < this.pathPoints.length - 3; i++) {
-        for (let j = i + 2; j < this.pathPoints.length - 1; j++) {
-          const a = this.pathPoints[i];
-          const b = this.pathPoints[i + 1];
-          const c = this.pathPoints[j];
-          const d = this.pathPoints[j + 1];
-          
-          if (segmentsIntersect(a, b, c, d)) {
-            // Self-crossing detected - reduce curvature
-            this.ambivalence *= 0.5;
-            this.generateControlPoint();
-            this.preventSelfCrossing(); // Recursive check
-            return;
-          }
-        }
-      }
+    // Flow direction based on group
+    let baseAngle;
+    if (this.group === "A") { // Top-left to bottom-right
+      baseAngle = PI * 0.25;
+    } else if (this.group === "B") { // Top-right to bottom-center
+      baseAngle = PI * 0.6;
+    } else if (this.group === "C") { // Bottom-left to top-right
+      baseAngle = -PI * 0.25;
+    } else {
+      baseAngle = 0;
     }
-  }
-  
-  extendForIntersection(targetLine) {
-    // Artificially extend this line to reach the target line for required intersection
-    const zone = FLOW_ZONES[this.group];
-    const flow = zone.flowDirection(this.hashCode(this.id));
-    const mag = Math.hypot(flow.dx, flow.dy);
-    const unitX = flow.dx / mag;
-    const unitY = flow.dy / mag;
     
-    // Calculate distance to target line's center
-    const targetCenter = {
-      x: (targetLine.start.x + targetLine.end.x) / 2,
-      y: (targetLine.start.y + targetLine.end.y) / 2
-    };
-    
-    const distanceToTarget = Math.hypot(
-      targetCenter.x - this.start.x,
-      targetCenter.y - this.start.y
-    );
-    
-    // Extend by 1.5x the distance to ensure intersection
-    const extendedLength = distanceToTarget * 1.5;
+    // Add some variation
+    const spread = PI / 6;
+    const randomAngle = this.deterministicRandom(idHash + 2);
+    const angle = baseAngle + (randomAngle - 0.5) * spread;
     
     this.end = {
-      x: constrain(this.start.x + unitX * extendedLength, 50, CANVAS_W - 50),
-      y: constrain(this.start.y + unitY * extendedLength, 50, CANVAS_H - 50)
+      x: constrain(this.start.x + cos(angle) * length, 50, CANVAS_W - 50),
+      y: constrain(this.start.y + sin(angle) * length, 50, CANVAS_H - 50)
     };
     
-    // Regenerate path with new end point
+    // Generate control point for curve
     this.generateControlPoint();
-    this.preventSelfCrossing();
   }
   
   generateControlPoint() {
@@ -145,7 +95,6 @@ class OrganicLine {
     const lineLength = Math.hypot(dx, dy);
     
     if (lineLength < 10) {
-      // Very short line - make it straight
       this.controlPoint = {
         x: (this.start.x + this.end.x) / 2,
         y: (this.start.y + this.end.y) / 2
@@ -153,79 +102,44 @@ class OrganicLine {
       return;
     }
     
-    // Calculate curvature based on ambivalence (0=straight, 1=circle)
-    const curvature = this.ambivalence;
+    // Normalize ambivalence to 0-1 range based on CSV's actual range
+    const normalizedAmbivalence = map(this.ambivalence, curvatureRange.min, curvatureRange.max, 0, 1);
     
-    if (curvature < 0.1) {
-      // Nearly straight line
-      this.controlPoint = {
-        x: (this.start.x + this.end.x) / 2,
-        y: (this.start.y + this.end.y) / 2
-      };
+    let curveOffsetMultiplier;
+    if (normalizedAmbivalence < 0.33) {
+      curveOffsetMultiplier = 0.1; // Small curve
+    } else if (normalizedAmbivalence < 0.66) {
+      curveOffsetMultiplier = 0.4; // Medium curve
     } else {
-      // Curved line - calculate perpendicular offset
-      const midX = (this.start.x + this.end.x) / 2;
-      const midY = (this.start.y + this.end.y) / 2;
+      curveOffsetMultiplier = 0.8; // Large curve
+    }
+    
+    if (normalizedAmbivalence < 0.1) {
+      curveOffsetMultiplier = 0; // Effectively straight
+    }
+    
+    const midX = (this.start.x + this.end.x) / 2;
+    const midY = (this.start.y + this.end.y) / 2;
+    
+    const perpX = -dy / lineLength;
+    const perpY = dx / lineLength;
+    
+    const offset = lineLength * curveOffsetMultiplier;
       
-      // Perpendicular unit vector
-      const perpX = -dy / lineLength;
-      const perpY = dx / lineLength;
-      
-      // Offset magnitude based on curvature and line length (85% max)
-      const maxOffset = lineLength * 0.85; // Maximum 85% of line length
-      const offset = curvature * maxOffset;
-      
-      // Get default curve direction for this group
-      const defaultDirection = this.getGroupDefaultCurveDirection();
-      
-      // Use default direction unless overridden by intersection constraints
-      const curveDirection = this.curveDirectionOverride !== undefined ? 
-                           this.curveDirectionOverride : defaultDirection;
+      // Default curve direction
+      const curveDirection = this.group === "B" ? -1 : 1;
       
       this.controlPoint = {
         x: midX + perpX * offset * curveDirection,
         y: midY + perpY * offset * curveDirection
       };
-    }
     
-    // Generate smooth path points
     this.generateSmoothPath();
-  }
-  
-  getGroupDefaultCurveDirection() {
-    // Group-level default curve orientation based on flow direction
-    const zone = FLOW_ZONES[this.group];
-    const flow = zone.flowDirection(this.hashCode(this.id));
-    
-    // Determine default curve direction based on group's flow
-    if (this.group === "A") { // Red group (top-left)
-      return 1; // Default upward curve
-    } else if (this.group === "B") { // Blue group (top-right)
-      return -1; // Default downward curve
-    } else if (this.group === "C") { // Green group (bottom-left)
-      return 1; // Default upward curve
-    } else {
-      // For other groups, determine based on flow direction
-      const angle = atan2(flow.dy, flow.dx);
-      if (angle > 0 && angle < PI) {
-        return 1; // Upward curve for upward flow
-      } else {
-        return -1; // Downward curve for downward flow
-      }
-    }
-  }
-  
-  flipCurveDirection() {
-    // Invert the curve direction for intersection management
-    this.curveDirectionOverride = this.curveDirectionOverride !== undefined ? 
-                                 -this.curveDirectionOverride : 
-                                 -this.getGroupDefaultCurveDirection();
-    this.generateControlPoint();
   }
   
   generateSmoothPath() {
     this.pathPoints = [];
-    const steps = 50; // Fewer points for simpler curves
+    const steps = 30;
     
     for (let i = 0; i <= steps; i++) {
       const t = i / steps;
@@ -235,19 +149,16 @@ class OrganicLine {
   }
   
   getPointOnQuadratic(t) {
-    // Simple quadratic Bezier curve
     const x = (1-t)*(1-t)*this.start.x + 2*(1-t)*t*this.controlPoint.x + t*t*this.end.x;
     const y = (1-t)*(1-t)*this.start.y + 2*(1-t)*t*this.controlPoint.y + t*t*this.end.y;
     return {x, y};
   }
   
   draw() {
-    // Draw with constant stroke weight and opacity
     stroke(red(this.baseColor), green(this.baseColor), blue(this.baseColor), this.opacity * 255);
     strokeWeight(this.strokeWeight);
     noFill();
     
-    // Draw the curve
     beginShape();
     for (let i = 0; i < this.pathPoints.length; i++) {
       vertex(this.pathPoints[i].x, this.pathPoints[i].y);
@@ -255,205 +166,131 @@ class OrganicLine {
     endShape();
   }
   
-  adjustForIntersection(otherLine) {
-    // Simple adjustment - move control point to encourage intersection
-    const midPoint = {
-      x: (this.end.x + otherLine.end.x) / 2,
-      y: (this.end.y + otherLine.end.y) / 2
-    };
-    
-    // Adjust control point toward the midpoint
-    this.controlPoint.x = lerp(this.controlPoint.x, midPoint.x, 0.2);
-    this.controlPoint.y = lerp(this.controlPoint.y, midPoint.y, 0.2);
-    this.generateSmoothPath();
-  }
-
-  // Deterministic random number generator
   deterministicRandom(seed) {
     const x = Math.sin(seed) * 10000;
     return x - Math.floor(x);
   }
   
-  // Simple hash function for string IDs
   hashCode(str) {
     let hash = 0;
     for (let i = 0; i < str.length; i++) {
       const char = str.charCodeAt(i);
       hash = ((hash << 5) - hash) + char;
-      hash = hash & hash; // Convert to 32-bit integer
+      hash = hash & hash;
     }
     return Math.abs(hash);
   }
 }
 
-// -------- Dynamic Zone Generation --------
-function createDynamicZones(groups) {
-  const zones = {};
-  const groupArray = Array.from(groups);
-  const numGroups = groupArray.length;
+// -------- Background --------
+function drawBackground() {
+  // Solid background for consistent screenshots
+  background(255, 252, 248); // Light cream color
+}
+
+// -------- Data Loading --------
+function createTestData() {
+  console.log('Creating test data...');
+  table = new p5.Table();
+  table.addColumn('id');
+  table.addColumn('group');
+  table.addColumn('width');
+  table.addColumn('length');
+  table.addColumn('curve');
+  table.addColumn('colorR');
+  table.addColumn('colorG');
+  table.addColumn('colorB');
+  table.addColumn('intersect_ids');
   
-  // Create color palettes for each group
-  COLOR_PALETTES = {};
-  const baseColors = [
-    [color(255, 87, 51), color(255, 189, 51), color(255, 140, 0)], // Warm oranges/yellows
-    [color(51, 153, 255), color(102, 204, 255), color(0, 102, 204)], // Cool blues
-    [color(102, 204, 102), color(153, 255, 153), color(51, 153, 51)], // Greens
-    [color(255, 102, 178), color(255, 153, 204), color(204, 51, 153)], // Pink/magenta
-    [color(153, 102, 255), color(204, 153, 255), color(102, 51, 204)], // Purple/violet
-    [color(255, 204, 102), color(255, 178, 102), color(204, 153, 51)] // Warm browns
+  const data = [
+    ['A1', 'A', '0.82', '420', '0.58', '40', '120', '220', 'B1|A2'],
+    ['A2', 'A', '0.7', '360', '0.46', '55', '150', '230', 'A1|A3|C1'],
+    ['A3', 'A', '0.76', '340', '0.62', '30', '100', '210', 'A2|C2'],
+    ['B1', 'B', '0.88', '440', '0.66', '240', '150', '40', 'A1|B2'],
+    ['B2', 'B', '0.9', '410', '0.54', '230', '130', '30', 'B1|C2'],
+    ['B3', 'B', '0.64', '300', '0.38', '255', '170', '70', ''],
+    ['C1', 'C', '0.68', '350', '0.5', '60', '170', '80', 'A2'],
+    ['C2', 'C', '0.92', '430', '0.74', '50', '150', '60', 'A3|B2']
   ];
   
-  // Assign colors to groups
-  groupArray.forEach((group, index) => {
-    COLOR_PALETTES[group] = baseColors[index % baseColors.length];
+  data.forEach(row => {
+    const newRow = table.addRow();
+    newRow.setString('id', row[0]);
+    newRow.setString('group', row[1]);
+    newRow.setString('width', row[2]);
+    newRow.setString('length', row[3]);
+    newRow.setString('curve', row[4]);
+    newRow.setString('colorR', row[5]);
+    newRow.setString('colorG', row[6]);
+    newRow.setString('colorB', row[7]);
+    newRow.setString('intersect_ids', row[8]);
   });
   
-  // Fixed origination zones from canvas edges
-  const edgeZones = [
-    // Top edge zones
-    {center: {x: CANVAS_W * 0.2, y: 20}, radius: 80, name: "top-left"},
-    {center: {x: CANVAS_W * 0.8, y: 20}, radius: 80, name: "top-right"},
-    // Bottom edge zones
-    {center: {x: CANVAS_W * 0.2, y: CANVAS_H - 20}, radius: 80, name: "bottom-left"},
-    {center: {x: CANVAS_W * 0.8, y: CANVAS_H - 20}, radius: 80, name: "bottom-right"},
-    // Left edge zones
-    {center: {x: 20, y: CANVAS_H * 0.3}, radius: 80, name: "left-top"},
-    {center: {x: 20, y: CANVAS_H * 0.7}, radius: 80, name: "left-bottom"},
-    // Right edge zones
-    {center: {x: CANVAS_W - 20, y: CANVAS_H * 0.3}, radius: 80, name: "right-top"},
-    {center: {x: CANVAS_W - 20, y: CANVAS_H * 0.7}, radius: 80, name: "right-bottom"}
-  ];
-  
-  // Assign groups to edge zones - ensure consistent mapping
-  const groupZoneMapping = {
-    'A': 0, // Group A -> top-left
-    'B': 1, // Group B -> top-right  
-    'C': 2  // Group C -> bottom-left
-  };
-  
-  groupArray.forEach((group) => {
-    // Use predefined mapping if available, otherwise fall back to index-based
-    const zoneIndex = groupZoneMapping[group] !== undefined ? 
-                     groupZoneMapping[group] : 
-                     (groupArray.indexOf(group) % edgeZones.length);
-    const edgeZone = edgeZones[zoneIndex];
-    
-    zones[group] = {
-      center: edgeZone.center,
-      radius: edgeZone.radius,
-      flowDirection: (seed) => {
-        // Flow direction based on zone position and group-specific directions
-        let baseAngle;
-        
-        if (edgeZone.name.includes("top")) {
-          if (edgeZone.name.includes("left")) {
-            // Top-left: flow towards bottom-right area
-            baseAngle = PI * 0.25; // 45 degrees - down and right
-          } else {
-            // Top-right: flow towards bottom-center
-            baseAngle = PI * 0.6; // 108 degrees - down and slightly left
-          }
-        } else if (edgeZone.name.includes("bottom")) {
-          if (edgeZone.name.includes("left")) {
-            // Bottom-left: flow towards top-right area
-            baseAngle = -PI * 0.25; // -45 degrees - up and right
-          } else {
-            // Bottom-right: flow towards top-center
-            baseAngle = -PI * 0.5; // -90 degrees - straight up
-          }
-        } else if (edgeZone.name.includes("left")) {
-          // Left zones: flow towards right
-          baseAngle = 0; // 0 degrees - straight right
-        } else if (edgeZone.name.includes("right")) {
-          // Right zones: flow towards left
-          baseAngle = PI; // 180 degrees - straight left
-        } else {
-          baseAngle = 0;
-        }
-        
-        // Add deterministic variation within the zone
-        const spread = PI / 6; // 30-degree spread for more controlled flow
-        const randomAngle = (Math.sin(seed) * 10000) % 1; // Deterministic random
-        const angle = baseAngle + (randomAngle - 0.5) * spread;
-        return {dx: cos(angle), dy: sin(angle)};
-      }
-    };
-  });
-  
-  return zones;
-}
-
-// -------- Artistic Background --------
-function drawArtisticBackground() {
-  // Create subtle gradient background
-  for (let y = 0; y < CANVAS_H; y++) {
-    const inter = map(y, 0, CANVAS_H, 0, 1);
-    const c = lerpColor(color(255, 252, 248), color(248, 245, 240), inter);
-    stroke(c);
-    line(0, y, CANVAS_W, y);
-  }
-  
-  // Add subtle organic shapes in background
-  noStroke();
-  for (let i = 0; i < 5; i++) {
-    const x = random(CANVAS_W);
-    const y = random(CANVAS_H);
-    const size = random(50, 150);
-    const alpha = random(0.02, 0.05);
-    
-    fill(200, 220, 255, alpha * 255);
-    ellipse(x, y, size, size);
-  }
-}
-
-// -------- Intersection Detection --------
-function linesIntersect(line1, line2) {
-  for (let i = 0; i < line1.pathPoints.length - 1; i++) {
-    for (let j = 0; j < line2.pathPoints.length - 1; j++) {
-      const a = line1.pathPoints[i];
-      const b = line1.pathPoints[i + 1];
-      const c = line2.pathPoints[j];
-      const d = line2.pathPoints[j + 1];
-      
-      if (segmentsIntersect(a, b, c, d)) {
-        return true;
-      }
-    }
-  }
-  return false;
-}
-
-function segmentsIntersect(a, b, c, d) {
-  const det = (b.x - a.x) * (d.y - c.y) - (b.y - a.y) * (d.x - c.x);
-  if (abs(det) < 0.001) return false;
-  
-  const t = ((c.x - a.x) * (d.y - c.y) - (c.y - a.y) * (d.x - c.x)) / det;
-  const u = ((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)) / det;
-  
-  return t >= 0 && t <= 1 && u >= 0 && u <= 1;
+  console.log('Test data created with', table.getRowCount(), 'rows');
 }
 
 // -------- Main Functions --------
 function preload() {
-  table = loadTable('session1.csv', 'csv', 'header');
+  console.log('Starting preload...');
+  
+  // Try to load the CSV file - you can change this filename
+  const csvFileName = 'session1.csv'; // Change this to match your CSV filename
+  
+  try {
+    table = loadTable(csvFileName, 'csv', 'header');
+    console.log(`CSV file '${csvFileName}' loaded successfully`);
+  } catch (error) {
+    console.error(`Error loading CSV file '${csvFileName}':`, error);
+    console.log('Creating test data instead...');
+    createTestData();
+  }
 }
 
 function setup() {
+  console.log('Starting setup...');
   createCanvas(CANVAS_W, CANVAS_H);
-  pixelDensity(2);
+  console.log('Canvas created:', CANVAS_W, 'x', CANVAS_H);
   
-  // Load and process data
-  const recs = [];
-  const groups = new Set();
+  if (!table) {
+    console.log('No table found, creating test data...');
+    createTestData();
+  }
   
-  console.log(`Loading ${table.getRowCount()} rows from CSV...`);
+  console.log('Processing', table.getRowCount(), 'rows...');
   
+  // Calculate curvature and width ranges from CSV data
+  let minCurve = Infinity;
+  let maxCurve = -Infinity;
+  let minWidth = Infinity;
+  let maxWidth = -Infinity;
+  
+  for (let r = 0; r < table.getRowCount(); r++) {
+    const tableRow = table.getRow(r);
+    const curveValue = parseFloat(tableRow.getString('curve'));
+    const widthValue = parseFloat(tableRow.getString('width'));
+    
+    if (!isNaN(curveValue)) {
+      minCurve = Math.min(minCurve, curveValue);
+      maxCurve = Math.max(maxCurve, curveValue);
+    }
+    
+    if (!isNaN(widthValue)) {
+      minWidth = Math.min(minWidth, widthValue);
+      maxWidth = Math.max(maxWidth, widthValue);
+    }
+  }
+  
+  curvatureRange = { min: minCurve, max: maxCurve };
+  widthRange = { min: minWidth, max: maxWidth };
+  console.log('Curvature range:', curvatureRange);
+  console.log('Width range:', widthRange);
+  
+  // Process data
   for (let r = 0; r < table.getRowCount(); r++) {
     const tableRow = table.getRow(r);
     const rec = {
       id: tableRow.getString('id'),
       group: tableRow.getString('group'),
-      label: tableRow.getString('label') || '', // Handle missing label column gracefully
       width: tableRow.getString('width'),
       length: tableRow.getString('length'),
       curve: tableRow.getString('curve'),
@@ -462,130 +299,29 @@ function setup() {
       colorB: tableRow.getString('colorB'),
       intersects: tableRow.getString('intersect_ids')
     };
-    recs.push(rec);
-    groups.add(rec.group);
-    console.log(`Row ${r}: id=${rec.id}, group=${rec.group}, width=${rec.width}, length=${rec.length}, curve=${rec.curve}, color=(${rec.colorR},${rec.colorG},${rec.colorB}), intersects=${rec.intersects}`);
-  }
-  
-  console.log(`Found groups: ${Array.from(groups).join(', ')}`);
-  
-  // Create dynamic zones and color palettes based on actual groups
-  FLOW_ZONES = createDynamicZones(groups);
-  
-  console.log('Zone assignments:');
-  Object.keys(FLOW_ZONES).forEach(group => {
-    const zone = FLOW_ZONES[group];
-    console.log(`Group ${group}: center=(${zone.center.x}, ${zone.center.y}), radius=${zone.radius}`);
-  });
-  
-  // Create organic lines
-  for (const rec of recs) {
+    
+    console.log(`Creating line ${rec.id} (group ${rec.group})`);
     lines.push(new OrganicLine(rec));
   }
   
-  // Handle intersection constraints with priority-based resolution
-  const byId = {};
-  lines.forEach(l => byId[l.id] = l);
-  
-  // Step 1: Prevent forbidden crossings (highest priority)
-  for (let i = 0; i < lines.length; i++) {
-    for (let j = i + 1; j < lines.length; j++) {
-      const lineA = lines[i];
-      const lineB = lines[j];
-      
-      // Check if these lines should NOT intersect
-      const shouldNotIntersect = !lineA.required.includes(lineB.id) && 
-                                !lineB.required.includes(lineA.id);
-      
-      if (shouldNotIntersect && linesIntersect(lineA, lineB)) {
-        // Try to resolve by flipping curve direction
-        const impactA = lineA.frequency * lineA.strokeWeight;
-        const impactB = lineB.frequency * lineB.strokeWeight;
-        
-        // Flip the line with smaller impact first
-        if (impactA <= impactB) {
-          lineA.flipCurveDirection();
-          if (linesIntersect(lineA, lineB)) {
-            lineA.flipCurveDirection(); // Revert if still intersecting
-            lineB.flipCurveDirection(); // Try the other line
-          }
-        } else {
-          lineB.flipCurveDirection();
-          if (linesIntersect(lineA, lineB)) {
-            lineB.flipCurveDirection(); // Revert if still intersecting
-            lineA.flipCurveDirection(); // Try the other line
-          }
-        }
-      }
-    }
-  }
-  
-  // Step 2: Ensure required crossings (second priority)
-  console.log('\nProcessing required intersections:');
-  const processedIntersections = new Set(); // Track processed intersections
-  
-  for (const line of lines) {
-    line.required.forEach(reqId => {
-      // Create a unique key for this intersection pair (sorted to avoid duplicates)
-      const pairKey = [line.id, reqId].sort().join('|');
-      
-      if (processedIntersections.has(pairKey)) {
-        console.log(`Skipping duplicate intersection: ${line.id} ↔ ${reqId}`);
-        return; // Skip if already processed
-      }
-      
-      processedIntersections.add(pairKey);
-      
-      const otherLine = byId[reqId];
-      console.log(`Line ${line.id} requires intersection with ${reqId}: ${otherLine ? 'found' : 'NOT FOUND'}`);
-      if (otherLine && !linesIntersect(line, otherLine)) {
-        console.log(`  -> Creating intersection between ${line.id} and ${reqId}`);
-        // Try to create intersection by flipping curve direction first
-        const impactLine = line.frequency * line.strokeWeight;
-        const impactOther = otherLine.frequency * otherLine.strokeWeight;
-        
-        // Flip the line with smaller impact first
-        if (impactLine <= impactOther) {
-          line.flipCurveDirection();
-          if (!linesIntersect(line, otherLine)) {
-            line.flipCurveDirection(); // Revert if still not intersecting
-            otherLine.flipCurveDirection(); // Try the other line
-            if (!linesIntersect(line, otherLine)) {
-              otherLine.flipCurveDirection(); // Revert
-              // If curve flipping didn't work, extend line length
-              console.log(`  -> Extending ${line.id} to reach ${reqId}`);
-              line.extendForIntersection(otherLine);
-            }
-          }
-        } else {
-          otherLine.flipCurveDirection();
-          if (!linesIntersect(line, otherLine)) {
-            otherLine.flipCurveDirection(); // Revert if still not intersecting
-            line.flipCurveDirection(); // Try the other line
-            if (!linesIntersect(line, otherLine)) {
-              line.flipCurveDirection(); // Revert
-              // If curve flipping didn't work, extend line length
-              console.log(`  -> Extending ${otherLine.id} to reach ${line.id}`);
-              otherLine.extendForIntersection(line);
-            }
-          }
-        }
-      }
-    });
-  }
+  console.log('Created', lines.length, 'lines');
   
   // Draw everything
-  drawArtisticBackground();
+  drawBackground();
   drawLines();
+  console.log('Setup complete!');
 }
 
 function drawLines() {
-  // Draw lines in layers for depth
+  console.log('Drawing lines...');
   for (let layer = 0; layer < 3; layer++) {
     lines.forEach(line => {
-      if (line.strokeWeight > 8 && layer === 0) line.draw(); // Thick lines first
-      else if (line.strokeWeight > 4 && layer === 1) line.draw(); // Medium lines
-      else if (line.strokeWeight <= 4 && layer === 2) line.draw(); // Thin lines last
+      if (line.strokeWeight > 8 && layer === 0) line.draw();
+      else if (line.strokeWeight > 4 && layer === 1) line.draw();
+      else if (line.strokeWeight <= 4 && layer === 2) line.draw();
     });
   }
+  console.log('Lines drawn!');
 }
+
+

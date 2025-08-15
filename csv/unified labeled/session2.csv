@@ -1,0 +1,5 @@
+id,group,label,width,length,curve,colorR,colorG,colorB,intersect_ids
+A1,A,Identification vs Observation,0.62,360,0.48,58,134,255,B1
+A2,A,Stability vs Change,0.55,300,0.35,58,134,255,
+B1,B,Juxtaposition vs Authenticity,0.7,320,0.4,255,149,64,A1
+C1,C,Harshness vs Gentleness,0.58,280,0.3,88,170,105,

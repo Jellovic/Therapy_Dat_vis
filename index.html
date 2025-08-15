@@ -1,0 +1,630 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Therapy Session Visualization - PalmLine V2</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 20px;
+            background-color: #f5f5f5;
+            font-family: Arial, sans-serif;
+        }
+        .container {
+            text-align: center;
+            max-width: 1000px;
+            margin: 0 auto;
+        }
+        h1 {
+            color: #333;
+            margin-bottom: 20px;
+        }
+        #sketch-container {
+            border: 2px solid #ddd;
+            border-radius: 8px;
+            background: white;
+            margin: 0 auto;
+            display: inline-block;
+        }
+        .upload-section {
+            margin: 20px 0;
+            padding: 20px;
+            background: #fff;
+            border: 2px dashed #ccc;
+            border-radius: 8px;
+        }
+        .upload-section:hover {
+            border-color: #007bff;
+        }
+        .file-input {
+            display: none;
+        }
+        .upload-btn {
+            background: #007bff;
+            color: white;
+            padding: 10px 20px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 16px;
+            margin: 10px;
+        }
+        .upload-btn:hover {
+            background: #0056b3;
+        }
+        .upload-btn:disabled {
+            background: #6c757d;
+            cursor: not-allowed;
+        }
+        .file-info {
+            margin: 10px 0;
+            padding: 10px;
+            background: #e8f4f8;
+            border-radius: 5px;
+            display: none;
+        }
+        .info {
+            margin-top: 20px;
+            padding: 15px;
+            background: #e8f4f8;
+            border-radius: 5px;
+            text-align: left;
+        }
+        .console {
+            margin-top: 20px;
+            padding: 10px;
+            background: #f8f8f8;
+            border: 1px solid #ddd;
+            border-radius: 5px;
+            font-family: monospace;
+            font-size: 12px;
+            max-height: 200px;
+            overflow-y: auto;
+        }
+        .status {
+            margin: 10px 0;
+            padding: 10px;
+            border-radius: 5px;
+            font-weight: bold;
+        }
+        .status.loading {
+            background: #fff3cd;
+            color: #856404;
+            border: 1px solid #ffeaa7;
+        }
+        .status.success {
+            background: #d4edda;
+            color: #155724;
+            border: 1px solid #c3e6cb;
+        }
+        .status.error {
+            background: #f8d7da;
+            color: #721c24;
+            border: 1px solid #f5c6cb;
+        }
+    </style>
+    <!-- Load p5.js library -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.7.0/p5.min.js"></script>
+</head>
+<body>
+    <div class="container">
+        <h1>🎨 Therapy Session Visualization - V2</h1>
+        <p><em>Kandinsky-inspired organic line visualization</em></p>
+        
+        <div class="upload-section">
+            <h3>📁 Upload Your CSV Data</h3>
+            <p>Upload your session CSV file to visualize your therapy data, or use test data below.</p>
+            
+            <input type="file" id="csvFile" class="file-input" accept=".csv" />
+            <button class="upload-btn" onclick="document.getElementById('csvFile').click()">
+                📂 Choose CSV File
+            </button>
+            <button class="upload-btn" onclick="useTestData()">
+                🧪 Use Test Data
+            </button>
+            
+            <div id="fileInfo" class="file-info">
+                <strong>Selected file:</strong> <span id="fileName"></span><br>
+                <strong>File size:</strong> <span id="fileSize"></span>
+            </div>
+            
+            <div id="status" class="status" style="display: none;"></div>
+        </div>
+        
+        <div id="sketch-container">
+            <!-- p5.js canvas will be created here -->
+        </div>
+        
+        <div class="info">
+            <h3>📊 About this visualization:</h3>
+            <ul>
+                <li><strong>Group A (Red)</strong>: Originates from top-left, flows down-right</li>
+                <li><strong>Group B (Blue)</strong>: Originates from top-right, flows down-center</li>
+                <li><strong>Group C (Green)</strong>: Originates from bottom-left, flows up-right</li>
+                <li><strong>Line width</strong>: Maps to emotional intensity (thin/medium/thick)</li>
+                <li><strong>Curvature</strong>: Maps to polarity swings in the session</li>
+            </ul>
+            <p><strong>CSV Format:</strong> id,group,width,length,curve,colorR,colorG,colorB,intersect_ids</p>
+        </div>
+        
+        <div class="console" id="console-output">
+            <strong>Console Output:</strong><br>
+            <span id="console-text">Ready to load data...</span>
+        </div>
+    </div>
+
+    <!-- Load your p5.js script -->
+    <script src="PalmLine_V2.js"></script>
+    
+    <script>
+        // Global variables
+        let globalTable = null;
+        let sketchInstance = null;
+        
+        // Capture console output for display
+        const originalLog = console.log;
+        const originalError = console.error;
+        const consoleText = document.getElementById('console-text');
+        
+        function updateConsole(message) {
+            consoleText.innerHTML += message + '<br>';
+            consoleText.parentElement.scrollTop = consoleText.parentElement.scrollHeight;
+        }
+        
+        console.log = function(...args) {
+            originalLog.apply(console, args);
+            updateConsole(args.join(' '));
+        };
+        
+        console.error = function(...args) {
+            originalError.apply(console, args);
+            updateConsole('<span style="color: red;">ERROR: ' + args.join(' ') + '</span>');
+        };
+        
+        // File upload handling
+        document.getElementById('csvFile').addEventListener('change', function(event) {
+            const file = event.target.files[0];
+            if (file) {
+                showFileInfo(file);
+                loadCSVFile(file);
+            }
+        });
+        
+        function showFileInfo(file) {
+            const fileInfo = document.getElementById('fileInfo');
+            const fileName = document.getElementById('fileName');
+            const fileSize = document.getElementById('fileSize');
+            
+            fileName.textContent = file.name;
+            fileSize.textContent = (file.size / 1024).toFixed(2) + ' KB';
+            fileInfo.style.display = 'block';
+        }
+        
+        function showStatus(message, type) {
+            const status = document.getElementById('status');
+            status.textContent = message;
+            status.className = `status ${type}`;
+            status.style.display = 'block';
+        }
+        
+        function loadCSVFile(file) {
+            showStatus('Loading CSV file...', 'loading');
+            console.log('📁 Loading CSV file:', file.name);
+            
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                try {
+                    const csvContent = e.target.result;
+                    globalTable = parseCSV(csvContent);
+                    console.log('✅ CSV loaded successfully with', globalTable.getRowCount(), 'rows');
+                    showStatus('CSV loaded successfully!', 'success');
+                    runVisualization();
+                } catch (error) {
+                    console.error('❌ Error parsing CSV:', error);
+                    showStatus('Error parsing CSV file: ' + error.message + '. Using test data instead.', 'error');
+                    
+                    // Fall back to test data
+                    setTimeout(() => {
+                        console.log('🔄 Falling back to test data...');
+                        useTestData();
+                    }, 2000);
+                }
+            };
+            reader.onerror = function() {
+                console.error('❌ Error reading file');
+                showStatus('Error reading file. Using test data instead.', 'error');
+                
+                // Fall back to test data
+                setTimeout(() => {
+                    console.log('🔄 Falling back to test data...');
+                    useTestData();
+                }, 2000);
+            };
+            reader.readAsText(file);
+        }
+        
+        function parseCSV(csvContent) {
+            console.log('Parsing CSV content...');
+            console.log('CSV content preview:', csvContent.substring(0, 200) + '...');
+            
+            const lines = csvContent.split('\n').filter(line => line.trim() !== '');
+            console.log('Found', lines.length, 'non-empty lines');
+            
+            if (lines.length < 2) {
+                throw new Error('CSV must have at least a header row and one data row');
+            }
+            
+            const headers = lines[0].split(',').map(h => h.trim());
+            console.log('Headers found:', headers);
+            
+            // Check for required columns
+            const requiredColumns = ['id', 'group', 'width', 'length', 'curve', 'colorR', 'colorG', 'colorB', 'intersect_ids'];
+            const missingColumns = requiredColumns.filter(col => !headers.includes(col));
+            
+            if (missingColumns.length > 0) {
+                throw new Error(`Missing required columns: ${missingColumns.join(', ')}. Found columns: ${headers.join(', ')}`);
+            }
+            
+            const table = new p5.Table();
+            headers.forEach(header => {
+                table.addColumn(header);
+            });
+            
+            console.log('Processing data rows...');
+            for (let i = 1; i < lines.length; i++) {
+                if (lines[i].trim()) {
+                    const values = lines[i].split(',').map(v => v.trim());
+                    console.log(`Row ${i}:`, values);
+                    
+                    if (values.length !== headers.length) {
+                        console.warn(`Row ${i} has ${values.length} values but ${headers.length} headers. Padding with empty values.`);
+                        // Pad with empty values if needed
+                        while (values.length < headers.length) {
+                            values.push('');
+                        }
+                    }
+                    
+                    const row = table.addRow();
+                    headers.forEach((header, index) => {
+                        row.setString(header, values[index] || '');
+                    });
+                }
+            }
+            
+            console.log('CSV parsing complete. Table has', table.getRowCount(), 'rows');
+            return table;
+        }
+        
+        function useTestData() {
+            showStatus('Creating test data...', 'loading');
+            console.log('🧪 Creating test data...');
+            
+            // Create test table using the function from PalmLine_V2.js
+            globalTable = new p5.Table();
+            globalTable.addColumn('id');
+            globalTable.addColumn('group');
+            globalTable.addColumn('width');
+            globalTable.addColumn('length');
+            globalTable.addColumn('curve');
+            globalTable.addColumn('colorR');
+            globalTable.addColumn('colorG');
+            globalTable.addColumn('colorB');
+            globalTable.addColumn('intersect_ids');
+            
+            const data = [
+                ['A1', 'A', '0.82', '420', '0.58', '40', '120', '220', 'B1|A2'],
+                ['A2', 'A', '0.7', '360', '0.46', '55', '150', '230', 'A1|A3|C1'],
+                ['A3', 'A', '0.76', '340', '0.62', '30', '100', '210', 'A2|C2'],
+                ['B1', 'B', '0.88', '440', '0.66', '240', '150', '40', 'A1|B2'],
+                ['B2', 'B', '0.9', '410', '0.54', '230', '130', '30', 'B1|C2'],
+                ['B3', 'B', '0.64', '300', '0.38', '255', '170', '70', ''],
+                ['C1', 'C', '0.68', '350', '0.5', '60', '170', '80', 'A2'],
+                ['C2', 'C', '0.92', '430', '0.74', '50', '150', '60', 'A3|B2']
+            ];
+            
+            data.forEach(row => {
+                const newRow = globalTable.addRow();
+                newRow.setString('id', row[0]);
+                newRow.setString('group', row[1]);
+                newRow.setString('width', row[2]);
+                newRow.setString('length', row[3]);
+                newRow.setString('curve', row[4]);
+                newRow.setString('colorR', row[5]);
+                newRow.setString('colorG', row[6]);
+                newRow.setString('colorB', row[7]);
+                newRow.setString('intersect_ids', row[8]);
+            });
+            
+            console.log('✅ Test data created with', globalTable.getRowCount(), 'rows');
+            showStatus('Test data created successfully!', 'success');
+            runVisualization();
+        }
+        
+        function runVisualization() {
+            console.log('🚀 Starting visualization...');
+            
+            // Remove existing canvas if any
+            const existingCanvas = document.querySelector('canvas');
+            if (existingCanvas) {
+                console.log('Removing existing canvas');
+                existingCanvas.remove();
+            }
+            
+            // Reset p5.js instance
+            if (sketchInstance) {
+                console.log('Removing existing sketch instance');
+                sketchInstance.remove();
+            }
+            
+            console.log('Creating new p5 instance...');
+            
+            // Create new p5 instance
+            sketchInstance = new p5(function(p) {
+                console.log('p5 instance created');
+                
+                // Copy all the functions from PalmLine_V2.js
+                                 let table = globalTable;
+                 let lines = [];
+                 const CANVAS_W = 800, CANVAS_H = 600;
+                 let curvatureRange = { min: 0, max: 1 }; // Will be calculated per CSV
+                 let widthRange = { min: 0, max: 1 }; // Will be calculated per CSV
+                
+                // Fixed zones for consistent group placement
+                const FLOW_ZONES = {
+                    'A': {center: {x: 160, y: 20}, radius: 80, name: "top-left"},
+                    'B': {center: {x: 640, y: 20}, radius: 80, name: "top-right"},
+                    'C': {center: {x: 160, y: 580}, radius: 80, name: "bottom-left"}
+                };
+                
+                console.log('FLOW_ZONES created:', FLOW_ZONES);
+                
+                // Organic Line Class
+                class OrganicLine {
+                    constructor(rec) {
+                        console.log('Creating line:', rec.id, 'group:', rec.group);
+                        this.id = rec.id;
+                        this.group = rec.group;
+                        this.intensity = rec.width && rec.width.trim() !== '' ? parseFloat(rec.width) : 0.5;
+                        this.frequency = parseFloat(rec.length);
+                        this.ambivalence = parseFloat(rec.curve);
+                        this.required = (rec.intersects || "").trim().length ? rec.intersects.split("|").map(s=>s.trim()) : [];
+                        
+                        const r = parseInt(rec.colorR) || 128;
+                        const g = parseInt(rec.colorG) || 128;
+                        const b = parseInt(rec.colorB) || 128;
+                        this.baseColor = p.color(r, g, b);
+                        
+                        // Normalize intensity to 0-1 range based on CSV's actual range
+                        const normalizedIntensity = p.map(this.intensity, widthRange.min, widthRange.max, 0, 1);
+                        
+                        let widthCategory;
+                        if (normalizedIntensity < 0.33) {
+                            widthCategory = 0;
+                        } else if (normalizedIntensity < 0.66) {
+                            widthCategory = 1;
+                        } else {
+                            widthCategory = 2;
+                        }
+                                                 this.strokeWeight = [1.5, 6, 20][widthCategory];
+                                                 this.opacity = p.map(this.frequency, 0, 600, 0.2, 0.475);
+                        
+                        this.generatePath();
+                    }
+                    
+                    generatePath() {
+                        const zone = FLOW_ZONES[this.group];
+                                                 const length = p.map(this.frequency, 0, 600, 200, 600);
+                        
+                        const idHash = this.hashCode(this.id);
+                        const random1 = this.deterministicRandom(idHash);
+                        const random2 = this.deterministicRandom(idHash + 1);
+                        
+                                                 this.start = {
+                             x: zone.center.x + (random1 - 0.5) * zone.radius * 1.2,
+                             y: zone.center.y + (random2 - 0.5) * zone.radius * 1.2
+                         };
+                        
+                        let baseAngle;
+                        if (this.group === "A") {
+                            baseAngle = p.PI * 0.25;
+                        } else if (this.group === "B") {
+                            baseAngle = p.PI * 0.6;
+                        } else if (this.group === "C") {
+                            baseAngle = -p.PI * 0.25;
+                        } else {
+                            baseAngle = 0;
+                        }
+                        
+                        const spread = p.PI / 6;
+                        const randomAngle = this.deterministicRandom(idHash + 2);
+                        const angle = baseAngle + (randomAngle - 0.5) * spread;
+                        
+                        this.end = {
+                            x: p.constrain(this.start.x + p.cos(angle) * length, 50, CANVAS_W - 50),
+                            y: p.constrain(this.start.y + p.sin(angle) * length, 50, CANVAS_H - 50)
+                        };
+                        
+                        this.generateControlPoint();
+                    }
+                    
+                    generateControlPoint() {
+                        const dx = this.end.x - this.start.x;
+                        const dy = this.end.y - this.start.y;
+                        const lineLength = Math.hypot(dx, dy);
+                        
+                        if (lineLength < 10) {
+                            this.controlPoint = {
+                                x: (this.start.x + this.end.x) / 2,
+                                y: (this.start.y + this.end.y) / 2
+                            };
+                            return;
+                        }
+                        
+                                                 // Normalize ambivalence to 0-1 range based on CSV's actual range
+                         const normalizedAmbivalence = p.map(this.ambivalence, curvatureRange.min, curvatureRange.max, 0, 1);
+                         
+                         let curveOffsetMultiplier;
+                         if (normalizedAmbivalence < 0.33) {
+                             curveOffsetMultiplier = 0.1; // Small curve
+                         } else if (normalizedAmbivalence < 0.66) {
+                             curveOffsetMultiplier = 0.4; // Medium curve
+                         } else {
+                             curveOffsetMultiplier = 0.8; // Large curve
+                         }
+                         
+                         if (normalizedAmbivalence < 0.1) {
+                             curveOffsetMultiplier = 0; // Effectively straight
+                         }
+                         
+                         const midX = (this.start.x + this.end.x) / 2;
+                         const midY = (this.start.y + this.end.y) / 2;
+                         
+                         const perpX = -dy / lineLength;
+                         const perpY = dx / lineLength;
+                         
+                         const offset = lineLength * curveOffsetMultiplier;
+                            
+                            const curveDirection = this.group === "B" ? -1 : 1;
+                            
+                            this.controlPoint = {
+                                x: midX + perpX * offset * curveDirection,
+                                y: midY + perpY * offset * curveDirection
+                            };
+                        
+                        this.generateSmoothPath();
+                    }
+                    
+                    generateSmoothPath() {
+                        this.pathPoints = [];
+                        const steps = 30;
+                        
+                        for (let i = 0; i <= steps; i++) {
+                            const t = i / steps;
+                            const point = this.getPointOnQuadratic(t);
+                            this.pathPoints.push(point);
+                        }
+                    }
+                    
+                    getPointOnQuadratic(t) {
+                        const x = (1-t)*(1-t)*this.start.x + 2*(1-t)*t*this.controlPoint.x + t*t*this.end.x;
+                        const y = (1-t)*(1-t)*this.start.y + 2*(1-t)*t*this.controlPoint.y + t*t*this.end.y;
+                        return {x, y};
+                    }
+                    
+                    draw() {
+                        p.stroke(p.red(this.baseColor), p.green(this.baseColor), p.blue(this.baseColor), this.opacity * 255);
+                        p.strokeWeight(this.strokeWeight);
+                        p.noFill();
+                        
+                        p.beginShape();
+                        for (let i = 0; i < this.pathPoints.length; i++) {
+                            p.vertex(this.pathPoints[i].x, this.pathPoints[i].y);
+                        }
+                        p.endShape();
+                    }
+                    
+                    deterministicRandom(seed) {
+                        const x = Math.sin(seed) * 10000;
+                        return x - Math.floor(x);
+                    }
+                    
+                    hashCode(str) {
+                        let hash = 0;
+                        for (let i = 0; i < str.length; i++) {
+                            const char = str.charCodeAt(i);
+                            hash = ((hash << 5) - hash) + char;
+                            hash = hash & hash;
+                        }
+                        return Math.abs(hash);
+                    }
+                }
+                
+                function drawBackground() {
+                    console.log('Drawing background...');
+                    p.background(255, 252, 248); // Light cream color
+                    console.log('Background drawn');
+                }
+                
+                p.setup = function() {
+                    console.log('🎨 p5 setup called');
+                    const canvas = p.createCanvas(CANVAS_W, CANVAS_H);
+                    canvas.parent('sketch-container');
+                    console.log('Canvas created:', CANVAS_W, 'x', CANVAS_H);
+                    
+                                         console.log('Processing', table.getRowCount(), 'rows...');
+                     
+                     // Calculate curvature and width ranges from CSV data
+                     let minCurve = Infinity;
+                     let maxCurve = -Infinity;
+                     let minWidth = Infinity;
+                     let maxWidth = -Infinity;
+                     
+                     for (let r = 0; r < table.getRowCount(); r++) {
+                         const tableRow = table.getRow(r);
+                         const curveValue = parseFloat(tableRow.getString('curve'));
+                         const widthValue = parseFloat(tableRow.getString('width'));
+                         
+                         if (!isNaN(curveValue)) {
+                             minCurve = Math.min(minCurve, curveValue);
+                             maxCurve = Math.max(maxCurve, curveValue);
+                         }
+                         
+                         if (!isNaN(widthValue)) {
+                             minWidth = Math.min(minWidth, widthValue);
+                             maxWidth = Math.max(maxWidth, widthValue);
+                         }
+                     }
+                     
+                     curvatureRange = { min: minCurve, max: maxCurve };
+                     widthRange = { min: minWidth, max: maxWidth };
+                     console.log('Curvature range:', curvatureRange);
+                     console.log('Width range:', widthRange);
+                     
+                     for (let r = 0; r < table.getRowCount(); r++) {
+                        const tableRow = table.getRow(r);
+                        const rec = {
+                            id: tableRow.getString('id'),
+                            group: tableRow.getString('group'),
+                            width: tableRow.getString('width'),
+                            length: tableRow.getString('length'),
+                            curve: tableRow.getString('curve'),
+                            colorR: tableRow.getString('colorR'),
+                            colorG: tableRow.getString('colorG'),
+                            colorB: tableRow.getString('colorB'),
+                            intersects: tableRow.getString('intersect_ids')
+                        };
+                        
+                        console.log(`Creating line ${rec.id} (group ${rec.group})`);
+                        lines.push(new OrganicLine(rec));
+                    }
+                    
+                    console.log('Created', lines.length, 'lines');
+                    
+                    drawBackground();
+                    drawLines();
+                    console.log('✅ p5 setup complete!');
+                };
+                
+                function drawLines() {
+                    console.log('Drawing lines...');
+                    for (let layer = 0; layer < 3; layer++) {
+                        lines.forEach(line => {
+                            if (line.strokeWeight > 8 && layer === 0) line.draw();
+                            else if (line.strokeWeight > 4 && layer === 1) line.draw();
+                            else if (line.strokeWeight <= 4 && layer === 2) line.draw();
+                        });
+                    }
+                    console.log('Lines drawn!');
+                }
+            });
+            
+            console.log('p5 instance created successfully');
+        }
+        
+        // Initialize
+        console.log('🚀 Therapy Session Visualization ready!');
+        console.log('📁 Upload a CSV file or click "Use Test Data" to start');
+    </script>
+</body>
+</html>

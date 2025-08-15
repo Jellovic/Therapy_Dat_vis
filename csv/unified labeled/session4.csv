@@ -1,0 +1,9 @@
+id,group,label,width,length,curve,colorR,colorG,colorB,intersect_ids
+A7,A,action vs reflection,0.79,480,0.62,65,105,225,A8|A9
+A8,A,ideal vs reality,0.67,450,0.48,65,105,225,A9
+A9,A,expectation vs interpretation,0.72,470,0.55,65,105,225,
+B7,B,belonging vs exclusion,0.88,520,0.73,255,140,0,B8
+B8,B,connection vs detachment,0.74,460,0.6,255,140,0,B9
+B9,B,expression vs repression,0.62,430,0.45,255,140,0,
+C5,C,routine vs exploration,0.71,440,0.55,34,139,34,C6
+C6,C,freedom vs stability,0.69,470,0.58,34,139,34,

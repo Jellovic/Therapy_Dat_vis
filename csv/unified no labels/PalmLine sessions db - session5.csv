@@ -1,0 +1,5 @@
+id,group,width,length,curve,colorR,colorG,colorB,intersect_ids
+A1,A,0.81,430,0.72,55,80,220,B1
+A2,A,0.76,470,0.66,58,83,217,C1
+B1,B,0.64,390,0.51,255,140,40,A1
+C1,C,0.69,460,0.59,40,180,100,A2
